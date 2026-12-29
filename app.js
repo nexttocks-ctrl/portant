@@ -101,7 +101,7 @@ async function copierSimple(t, message) { try { await navigator.clipboard.writeT
 /* ------------------------------------------------------------------ Pages */
 
 const PAGES = [['accueil', 'Accueil', 'maison'], ['stock', 'Stock', 'cintre'], ['vinted', 'Vinted', 'sac'], ['livraisons', 'Livraisons', 'colis'], ['alertes', 'Alertes', 'cloche']];
-const PARENT = { article: 'stock', ajouter: 'stock', repondre: 'alertes', reglages: 'accueil' };
+const PARENT = { planning: 'accueil', bilan: 'accueil', article: 'stock', ajouter: 'stock', repondre: 'alertes', reglages: 'accueil' };
 function aller(v) { if (location.hash.slice(1) === v) { E.vue = v; dessiner(true); } else location.hash = v; }
 function quand(iso) {
   const d = new Date(iso); if (isNaN(d)) return '';
@@ -197,7 +197,7 @@ function pageEntree() {
 
 const A_FAIRE = {
   envoyer: ['Colis à envoyer', () => aller('livraisons')], livraison: ['Articles à réceptionner', () => aller('livraisons')], 'sans-prix': ['Articles sans prix de vente', () => filtrer('sans-prix')],
-  'en-ligne': ['Annonces à mettre en ligne', () => filtrer('hors-ligne')], republier: ['Annonces à republier', () => filtrer('republier')], masquees: ['Annonces masquées par Vinted', () => filtrer('masquees')],
+  'en-ligne': ['Annonces à mettre en ligne', () => filtrer('hors-ligne')], republier: ['Annonces à republier', () => aller('planning')], masquees: ['Annonces masquées par Vinted', () => filtrer('masquees')],
 };
 function pageAccueil() {
   const mois = R.moisDe(jour()), r = R.resumeDuMois(E.d.articles, mois, reglages()), but = R.objectifDuMois(reglages(), mois), p = R.porteMonnaie(E.d, jour());
@@ -213,12 +213,58 @@ function pageAccueil() {
     h('div', { class: 'quatre' }, [['Chiffre d’affaires', F.montant(r.ca)], ['En attente chez Vinted', F.montant(p.enAttente)], ['Porte-monnaie', F.montant(p.disponible)], ['En stock', F.pluriel(E.d.articles.filter(R.estEnStock).length, 'article')]].map(([n, v]) => h('div', {}, h('span', { class: 'gris petit' }, n), h('b', {}, v)))),
     h('h3', { style: 'margin:26px 0 8px' }, 'À faire'),
     taches.length ? h('div', { class: 'taches' }, taches) : h('p', { class: 'gris' }, 'Rien pour le moment.'),
-    h('div', { class: 'actions', style: 'margin-top:24px' }, h('button', { class: 'principal', onclick: () => aller('ajouter') }, ico('plus'), 'Ajouter un article'), h('button', { onclick: () => repondreA('') }, 'Répondre à un acheteur')),
+    h('div', { class: 'actions', style: 'margin-top:24px' }, h('button', { class: 'principal', onclick: () => aller('ajouter') }, ico('plus'), 'Ajouter un article'), h('button', { onclick: () => repondreA('') }, 'Répondre à un acheteur'), h('button', { onclick: () => aller('planning') }, 'Planning'), h('button', { onclick: () => aller('bilan') }, 'Bilan')),
     !exemple && h('p', { class: 'gris petit', style: 'margin-top:20px' }, etatEchange())];
 }
 function etatEchange() {
   const n = S.ops.length;
   return `${S.macVuLe ? `Mac vu ${quand(S.macVuLe)}.` : ''} ${n ? `${F.pluriel(n, 'modification')} en attente du Mac.` : 'Tout est synchronisé.'}`;
+}
+
+/* --------------------------------------------------------- Planning et bilan */
+
+const PLAN = { id: null };
+/** Le calendrier de republication, au pouce : touche un article, puis le jour. Les règles sont celles du Mac. */
+function pagePlanning() {
+  const places = R.planning(E.d.articles, jour()), libres = R.aPlanifier(E.d.articles, reglages(), jour());
+  const choisi = [...places, ...libres].map((x) => x.article).find((a) => a.id === PLAN.id) || null;
+  const prendre = (id) => { PLAN.id = PLAN.id === id ? null : id; dessiner(true); };
+  const poser = (date) => {
+    if (!choisi) { mot('Touche d’abord un article.'); return; }
+    const refus = R.refusPlanning(choisi, date, E.d.articles, reglages(), jour());
+    if (refus) { mot(refus); return; }
+    PLAN.id = null; faire(choisi.id, (d, c) => A.planifier(d, choisi.id, date, c), `Prévu le ${F.dateFr(date)}.`); dessiner(true);
+  };
+  const retard = places.filter((x) => x.date < jour());
+  const jeton = (a, note) => h('button', { class: 'article', 'aria-pressed': a.id === PLAN.id ? 'true' : 'false', onclick: () => prendre(a.id) }, photo(a), h('span', { class: 'nom' }, h('b', {}, a.nom || 'Sans nom'), h('small', {}, `${codeDe(a)}${note ? `, ${note}` : ''}`)));
+  return [bandes(), retour('accueil', 'Accueil'), h('h2', { style: 'margin-bottom:8px' }, 'Planning'),
+    !places.length && !libres.length ? h('p', { class: 'gris' }, 'Rien à republier. Les annonces en ligne apparaissent ici.') : [
+      h('p', { class: 'gris' }, 'Touche un article, puis le jour où tu veux le republier. Les étapes se font ensuite sur ton Mac.'),
+      choisi && h('section', { class: 'carte', style: 'margin-top:16px' }, h('b', {}, `${codeDe(choisi)} ${choisi.nom || 'Sans nom'}`), h('p', { class: 'gris' }, 'Choisis son jour dans le calendrier.'), h('div', { class: 'actions' }, choisi.republierLe && h('button', { onclick: () => { PLAN.id = null; faire(choisi.id, (d, c) => A.planifier(d, choisi.id, null, c), 'Retiré du planning.'); dessiner(true); } }, 'Retirer du planning'), h('button', { onclick: () => ouvrirArticle(choisi.id) }, 'Voir la fiche'), h('button', { class: 'nu', onclick: () => prendre(choisi.id) }, 'Annuler'))),
+      retard.length > 0 && [h('h3', { class: 'section' }, 'En retard'), h('div', { class: 'articles' }, retard.map((x) => jeton(x.article, `prévu le ${F.dateFr(x.date)}`)))],
+      h('div', { class: 'mois' }, ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((j) => h('span', { class: 'gris petit', 'aria-hidden': 'true' }, j)),
+        R.joursDuPlanning(R.lundiDe(jour())).map((date) => {
+          const ici = places.filter((x) => x.date === date);
+          return h('div', { class: `case-jour${date < jour() ? ' passe' : ''}${date === jour() ? ' ce-jour' : ''}` },
+            h('button', { class: 'nu', disabled: date < jour(), 'aria-label': `${F.dateFr(date)}${ici.length ? `, ${F.pluriel(ici.length, 'article')}` : ''}`, onclick: () => poser(date) }, String(Number(date.slice(8)))),
+            ici.map(({ article: a, reporte }) => h('button', { class: 'mini', 'aria-pressed': a.id === PLAN.id ? 'true' : 'false', 'aria-label': `${codeDe(a)} ${a.nom}${reporte ? ', réservé donc repoussé' : ''}`, onclick: () => prendre(a.id) }, photo(a))));
+        })),
+      h('h3', { class: 'section' }, 'À placer'), libres.length ? h('div', { class: 'articles' }, libres.slice(0, 60).map((x) => jeton(x.article, x.jours === null ? 'en ligne' : `en ligne depuis ${F.pluriel(x.jours, 'jour')}`))) : h('p', { class: 'gris' }, 'Tout est placé.')]];
+}
+
+const BILAN = { duree: 'mois', date: null };
+function pageBilan() {
+  const date = BILAN.date || jour(), b = R.bilan(E.d, BILAN.duree, date, reglages());
+  const titre = { jour: b.debut === jour() ? 'Aujourd’hui' : F.dateFr(b.debut), semaine: `Du ${F.dateCourte(b.debut)} au ${F.dateFr(b.fin)}`, mois: F.moisFr(R.moisDe(b.debut)) }[BILAN.duree];
+  const bouger = (n) => { BILAN.date = R.periodeVoisine(BILAN.duree, date, n); dessiner(true); };
+  const rang = (nom, f) => h('div', { class: 'rang' }, h('div', {}, nom), h('div', { class: 'droite' }, h('b', {}, f(b)), h('p', { class: 'gris petit' }, `avant : ${f(b.precedent)}`)));
+  return [bandes(), retour('accueil', 'Accueil'), h('h2', { style: 'margin-bottom:16px' }, 'Bilan'),
+    segments([['jour', 'Jour'], ['semaine', 'Semaine'], ['mois', 'Mois']], BILAN.duree, (c) => { BILAN.duree = c; dessiner(true); }),
+    h('div', { class: 'ligne', style: 'margin:16px 0 4px' }, h('button', { 'aria-label': 'Période d’avant', onclick: () => bouger(-1) }, ico('retour')), h('h3', {}, titre), h('button', { class: 'fin', 'aria-label': 'Période d’après', disabled: b.fin >= jour(), onclick: () => bouger(1) }, ico('droite'))),
+    rang('Ventes', (x) => F.nombre(x.nombre, 0)), rang('Chiffre d’affaires', (x) => F.montant(x.ca)), rang('Bénéfice net', (x) => F.montant(x.benefice)), rang('Marge moyenne', (x) => F.montant(x.margeMoyenne)), rang('Achats notés', (x) => F.montant(x.achats)),
+    b.nbIncomplets > 0 && h('p', { class: 'alerte' }, ico('alerte'), `${F.pluriel(b.nbIncomplets, 'vente')} sans prix d’achat : le bénéfice est incomplet.`),
+    h('p', { class: 'gris petit' }, `Le chiffre d’affaires compte les ventes de la période. L’argent encore chez Vinted est à part : ${F.montant(R.porteMonnaie(E.d, jour()).enAttente)} en attente.`),
+    h('h3', { class: 'section' }, 'Ventes de la période'), b.ventes.length ? h('div', { class: 'articles' }, b.ventes.map((a) => h('button', { class: 'article', onclick: () => ouvrirArticle(a.id) }, photo(a), h('span', { class: 'nom' }, h('b', {}, a.nom || 'Sans nom'), h('small', {}, `${codeDe(a)}, vendu le ${F.dateFr(a.venduLe)}`)), h('b', {}, F.montant(a.vente))))) : h('p', { class: 'gris' }, 'Aucune vente sur cette période.')];
 }
 
 /* ------------------------------------------------------------------ Stock */
@@ -452,7 +498,7 @@ function pageReglages() {
       h('button', { onclick: async () => { await D.actualiser(); mot(S.enLigne && !S.erreur ? 'À jour.' : 'Pas de connexion.'); } }, 'Synchroniser maintenant')),
     h('section', { class: 'carte' }, h('h3', {}, 'Déconnexion'), h('p', { class: 'gris' }, `Efface Portant de ce téléphone. Rien ne change sur le Mac.${S.ops.length ? ` Attention : ${F.pluriel(S.ops.length, 'modification')} pas encore reçue${S.ops.length > 1 ? 's' : ''} par le Mac ${S.ops.length > 1 ? 'seraient perdues' : 'serait perdue'}.` : ''}`),
       E.sortir ? h('div', { class: 'actions' }, h('button', { class: 'principal', onclick: async () => { E.sortir = false; await D.sortir(); aller('accueil'); dessiner(true); } }, 'Oui, me déconnecter'), h('button', { onclick: () => { E.sortir = false; dessiner(true); } }, 'Annuler')) : h('button', { onclick: () => { E.sortir = true; dessiner(true); } }, 'Me déconnecter')),
-    h('p', { class: 'gris petit' }, 'Version 1.15.0-7fc371')];
+    h('p', { class: 'gris petit' }, 'Version 1.17.0-dd6dc7')];
 }
 
 /* ------------------------------------------------------------------ Affichage */
@@ -474,7 +520,7 @@ function peindre(force) {
   $('nav').replaceChildren(...PAGES.map(([v, t, i]) => h('a', { href: '#' + v, 'aria-current': (PARENT[E.vue] || E.vue) === v && 'page' }, ico(i), t, compte[v] ? h('b', {}, compte[v]) : '')));
   if (!force && vue.contains(actif) && /^(INPUT|TEXTAREA|SELECT)$/.test(actif.tagName)) { retard = true; return; } // on ne touche pas à ce que tu es en train d'écrire
   retard = false;
-  const p = !dedans ? pageEntree : { accueil: pageAccueil, stock: pageStock, article: pageArticle, ajouter: pageAjouter, vinted: pageVinted, livraisons: pageLivraisons, alertes: pageAlertes, repondre: pageRepondre, reglages: pageReglages }[E.vue];
+  const p = !dedans ? pageEntree : { accueil: pageAccueil, planning: pagePlanning, bilan: pageBilan, stock: pageStock, article: pageArticle, ajouter: pageAjouter, vinted: pageVinted, livraisons: pageLivraisons, alertes: pageAlertes, repondre: pageRepondre, reglages: pageReglages }[E.vue];
   const y = scrollY; vue.replaceChildren(...[p()].flat(4).filter(Boolean)); if (!force) scrollTo(0, y);
   if (dedans && !exemple && E.vue === 'alertes' && document.visibilityState === 'visible') { D.toutLu(); navigator.clearAppBadge?.().catch(() => {}); }
 }

@@ -91,3 +91,9 @@ section+section>h3,.section{margin:26px 0 8px}
 .pas{margin:0;padding-left:22px;display:grid;gap:8px}
 .reponse{white-space:pre-wrap;overflow-wrap:anywhere}.reponse mark{background:rgba(242,184,75,.25);color:#F7D38C;border-radius:5px;padding:0 4px}
 .panne{border-left:0}
+
+.mois{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px;margin:18px 0}.mois>span{text-align:center}
+.case-jour{background:var(--plein);border:1px solid var(--trait);border-radius:10px;min-height:64px;padding:2px;display:grid;gap:3px;align-content:start}.case-jour.passe{opacity:.4}.case-jour.ce-jour{border-color:var(--corail)}
+.case-jour>.nu{width:100%;min-height:44px;padding:0;justify-content:center}.mini{padding:0;min-height:0;width:100%;border-radius:8px;overflow:hidden}.mini>*{width:100%;height:auto;aspect-ratio:1;object-fit:cover}
+.mini[aria-pressed=true],.article[aria-pressed=true]{outline:3px solid var(--corail);outline-offset:1px}
+.rang .droite{text-align:right}
