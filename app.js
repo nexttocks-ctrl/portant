@@ -9,6 +9,7 @@ import * as F from './js/format.js';
 import * as A from './js/actions.js';
 import * as N from './js/annonces.js';
 import * as X from './js/echange.js';
+import * as V from './js/vinted/rapprochement.js';
 import { donneesExemple } from './js/exemple.js';
 
 const $ = (id) => document.getElementById(id);
@@ -75,6 +76,8 @@ function faire(id, action, message) {
   const t = structuredClone(E.d), date = jour(), quand = new Date().toISOString();
   action(t, { quand, date });
   const o = X.operationChamps(avant, t.articles.find((a) => a.id === id), { id: uid(), quand, date });
+  // Le Mac efface lui-même le lien d'une vente annulée : un Mac pas encore à jour refuserait ce champ.
+  if (o?.apres.statut === 'stock') { delete o.apres.vintedId; delete o.avant.vintedId; }
   if (o) noter(o, message);
 }
 function noter(op, message) {
@@ -205,7 +208,8 @@ function pageAccueil() {
   const ligne = (n, nom, f) => h('button', { class: 'tache', onclick: f }, h('b', {}, n), h('span', {}, nom), ico('droite'));
   const nonLus = (E.vinted?.messages || []).filter((m) => m.nonLu).length;
   const aAjouter = annoncesVinted().filter((x) => !x.article).length;
-  const taches = [nonLus && ligne(nonLus, nonLus > 1 ? 'Messages non lus sur Vinted' : 'Message non lu sur Vinted', () => aller('alertes')), aAjouter && ligne(aAjouter, 'Annonces Vinted à ajouter au stock', () => { E.onglet = 'annonces'; aller('vinted'); }),
+  const aVerif = ventesAVerifier().length;
+  const taches = [aVerif && ligne(aVerif, aVerif > 1 ? 'Ventes Vinted à vérifier' : 'Vente Vinted à vérifier', () => { E.onglet = 'ventes'; aller('vinted'); }), nonLus && ligne(nonLus, nonLus > 1 ? 'Messages non lus sur Vinted' : 'Message non lu sur Vinted', () => aller('alertes')), aAjouter && ligne(aAjouter, 'Annonces Vinted à ajouter au stock', () => { E.onglet = 'annonces'; aller('vinted'); }),
     ...R.chosesAFaire(E.d, reglages(), jour()).filter((x) => A_FAIRE[x.cle] && x.nombre).map((x) => ligne(x.nombre, ...A_FAIRE[x.cle]))].filter(Boolean);
   return [bandes(), !exemple && !S.appareil && D.notificationsPossibles() && carteNotifications(),
     h('section', { class: 'grand' }, h('p', { class: 'gris' }, `Bénéfice net ${F.deMois(mois)}`), h('p', { class: 'montant' + (r.benefice < 0 ? ' refuser' : '') }, F.montant(r.benefice)),
@@ -382,6 +386,47 @@ function ligneAnnonce({ annonce: n, article, meme }) {
 const venteRelie = (v) => E.d.articles.find((a) => (a.vintedId || '').startsWith(`${v.id}:`));
 /** Vendues chez Vinted, à envoyer, mais pas encore notées dans Portant. */
 const ventesInconnues = () => (E.vinted?.ventes || []).filter((v) => ['CREATED', 'READY_TO_BE_SHIPPED'].includes(v.statut) && !venteRelie(v));
+/** Les ventes lues par le Mac qui demandent un choix. Mêmes règles que « À vérifier » sur le Mac : rien n'est appliqué sans toucher. */
+function ventesAVerifier() {
+  const ventes = (E.vinted?.ventes || []).filter((v) => Array.isArray(v.articles));
+  return ventes.length ? V.aVerifier(E.d, { commandes: Object.fromEntries(ventes.map((v) => [v.id, { ...v, copie: true }])), ignores: E.vinted.ignores || [] }) : [];
+}
+const CHOIX_VENTE = {};
+function ligneVente(l) {
+  const { ligne, prix, cle, commande: c } = l, date = V.dateCommande(c, null), id = l.article?.id;
+  const nomDe = (a) => `${codeDe(a)} ${a.nom || 'Sans nom'}${a.taille ? `, ${a.taille}` : ''}${R.estVendu(a) ? ' (vendu)' : ''}`;
+  const relier = (a) => {
+    if (!R.estVendu(a) && !date) { mot('Vinted ne donne pas le jour de cette vente. Marque l’article vendu depuis sa fiche, puis relie-le.'); return; }
+    if (!R.estVendu(a) && prix === null && !R.estNombre(a.vente)) { mot('Mets d’abord un prix de vente à cet article.'); return; }
+    faire(a.id, (d, x) => V.relier(d, a.id, { cle, prix, date }, x), R.estVendu(a) ? `${codeDe(a)} est relié. Ton prix n’a pas changé.` : `${codeDe(a)} est vendu et relié.`);
+  };
+  const bouton = (nom, f, genre = 'principal') => h('button', { class: genre, onclick: f }, nom);
+  let texte, actions;
+  if (l.action === 'relier') {
+    const libres = E.d.articles.filter((a) => !a.vintedId && !R.estEnLivraison(a));
+    const options = l.possibles.length ? l.possibles : [...libres.filter(R.estEnStock), ...libres.filter(R.estVendu)];
+    const vise = l.article || options.find((a) => a.id === CHOIX_VENTE[cle]);
+    texte = l.deja ? `Ressemble à une vente déjà reliée, ${nomDe(l.deja)}. Si c’est la même, dis-le pour ne pas la compter deux fois.` : l.article ? `Semble être ${nomDe(l.article)}.` : l.possibles.length ? 'Plusieurs articles portent ce nom : choisis le bon.' : 'Introuvable dans ton stock.';
+    actions = [l.deja && bouton('C’est la même', () => faire(l.deja.id, (d) => V.changerLien(d, l.deja.id, cle), 'C’est bien cette vente. Rien d’autre n’a changé.')),
+      !l.article && options.length > 0 && h('select', { 'aria-label': `Article pour ${ligne.titre}`, onchange: (e) => { CHOIX_VENTE[cle] = e.target.value; dessiner(true); } }, h('option', { value: '' }, 'Choisir un article'), options.map((a) => h('option', { value: a.id, selected: a.id === CHOIX_VENTE[cle] }, nomDe(a)))),
+      vise && bouton(R.estVendu(vise) ? 'Relier' : 'Marquer vendu', () => relier(vise), l.deja ? '' : 'principal'),
+      !l.possibles.length && !l.deja && date && bouton('Créer l’article', () => { const nouveau = creer({ nom: (ligne.titre || 'Vente Vinted').slice(0, 200), ...(R.estNombre(prix) ? { vente: prix } : {}) }); faire(nouveau, (d, x) => V.relier(d, nouveau, { cle, prix, date }, x)); mot('Article créé et vendu. Complète son prix d’achat dans sa fiche.'); }, '')];
+  } else {
+    const cas = {
+      envoyee: ['Vinted dit que le colis est parti.', 'Marquer envoyé', (d, x) => A.marquerEnvoyes(d, [id], x), 'Colis noté comme envoyé.'],
+      payee: ['La commande est finalisée. Vérifie l’argent dans ton solde avant de valider.', 'Argent reçu', (d, x) => A.marquerPayes(d, [id], x), 'Argent reçu.'],
+      annulee: ['Vinted a annulé cette vente.', 'Remettre en stock', (d, x) => A.remettreEnStock(d, [id], x), 'De retour en stock.'],
+      'pas-vendu': ['Vendu chez Vinted, mais pas dans Portant.', date && 'Marquer vendu', (d, x) => A.vendreArticle(d, id, { vente: prix ?? l.article.vente, date }, x), 'Article vendu.'],
+    }[l.action];
+    texte = `${nomDe(l.article)}. ${cas ? cas[0] : 'Ouvre la commande dans Vinted pour voir quoi faire.'}`;
+    actions = [cas?.[1] && bouton(cas[1], () => faire(id, cas[2], cas[3])), bouton('Voir la fiche', () => ouvrirArticle(id), '')];
+  }
+  return h('div', { class: 'annonce' }, photo(l.article), h('div', {}, h('h3', {}, ligne.titre || 'Sans titre'), h('p', {}, h('b', {}, F.montant(prix)), h('span', { class: 'gris' }, date ? `, ${F.dateFr(date)}` : ', jour inconnu')), badge(STATUTS[c.statut] || STATUTS.INCONNU), h('p', { class: 'gris petit' }, texte), h('div', { class: 'actions' }, actions)));
+}
+function blocAVerifier() {
+  const l = ventesAVerifier();
+  return l.length > 0 && h('section', {}, h('h3', { class: 'section' }, `À vérifier (${l.length})`), l.slice(0, 30).map(ligneVente), h('h3', { class: 'section' }, 'Toutes les ventes'));
+}
 function etatLecture() {
   const v = E.vinted;
   if (!v?.actif) return bandeau('alerte', 'La lecture de Vinted n’est pas activée sur ton Mac. Ouvre Portant sur le Mac, puis Réglages.');
@@ -396,8 +441,8 @@ function pageVinted() {
   return [bandes(), h('h2', {}, 'Vinted'), h('p', { class: 'gris petit', style: 'margin:6px 0 14px' }, v?.luLe ? `Lu par ton Mac ${quand(v.luLe)}` : 'Rien lu pour le moment'), etatLecture(),
     segments([['annonces', `En vente ${l.length}`], ['ventes', `Ventes ${ventes.length}`]], E.onglet, (c) => { E.onglet = c; dessiner(true); }),
     E.onglet === 'annonces' ? (l.length ? l.sort((a, b) => Boolean(a.article) - Boolean(b.article)).slice(0, 200).map(ligneAnnonce) : vide('Aucune annonce', 'Tes annonces en ligne arrivent ici après la prochaine lecture de Vinted.'))
-      : ventes.length ? ventes.map((x) => { const a = venteRelie(x); return h('div', { class: 'annonce' }, photo(a), h('div', {}, h('h3', {}, x.nombre > 1 ? `${x.titre} et ${x.nombre - 1} autre${x.nombre > 2 ? 's' : ''}` : x.titre), h('p', {}, h('b', {}, F.montant(x.prix)), x.creeLe ? h('span', { class: 'gris' }, `, ${quand(x.creeLe)}`) : ''), badge(STATUTS[x.statut] || STATUTS.INCONNU),
-        a ? h('div', { class: 'actions' }, h('button', { onclick: () => ouvrirArticle(a.id) }, `Voir ${codeDe(a)}`)) : x.statut !== 'CANCELED' && h('p', { class: 'gris petit' }, 'Pas encore reliée à ton stock. À valider sur le Mac, dans Ventes.'))); })
+      : ventes.length ? [blocAVerifier(), ...ventes.map((x) => { const a = venteRelie(x); return h('div', { class: 'annonce' }, photo(a), h('div', {}, h('h3', {}, x.nombre > 1 ? `${x.titre} et ${x.nombre - 1} autre${x.nombre > 2 ? 's' : ''}` : x.titre), h('p', {}, h('b', {}, F.montant(x.prix)), x.creeLe ? h('span', { class: 'gris' }, `, ${quand(x.creeLe)}`) : ''), badge(STATUTS[x.statut] || STATUTS.INCONNU),
+        a ? h('div', { class: 'actions' }, h('button', { onclick: () => ouvrirArticle(a.id) }, `Voir ${codeDe(a)}`)) : x.statut !== 'CANCELED' && h('p', { class: 'gris petit' }, 'Pas encore reliée à ton stock.'))); })]
         : vide('Aucune vente', 'Tes ventes arrivent ici après la prochaine lecture de Vinted.')];
 }
 
@@ -414,7 +459,7 @@ function pageLivraisons() {
   const bloc = (titre, l, vide) => h('section', {}, h('h3', {}, `${titre}${l.length ? ` (${l.length})` : ''}`), l.length ? l : h('p', { class: 'gris' }, vide));
   return [bandes(), h('h2', { style: 'margin-bottom:18px' }, 'Livraisons'),
     bloc('À envoyer', [...envoyer.map((x) => ligne(x.article, reste(x), h('button', { class: 'principal', onclick: () => faire(x.article.id, (d, c) => A.marquerEnvoyes(d, [x.article.id], c), 'Colis noté comme envoyé.') }, 'Colis envoyé'))),
-      ...inconnues.map((v) => h('div', { class: 'annonce' }, photo(null), h('div', {}, h('h3', {}, v.titre), badge(['Vu chez Vinted', 'gare']), h('p', { class: 'gris petit' }, 'Cette vente n’est pas encore reliée à ton stock. À valider sur le Mac, dans Ventes.'))))], 'Aucun colis à préparer.'),
+      ...inconnues.map((v) => h('div', { class: 'annonce' }, photo(null), h('div', {}, h('h3', {}, v.titre), badge(['Vu chez Vinted', 'gare']), h('p', { class: 'gris petit' }, v.articles ? 'Cette vente n’est pas encore reliée à ton stock.' : 'Cette vente n’est pas encore reliée à ton stock. Actualise Portant sur ton Mac pour la relier d’ici.'), v.articles && h('div', { class: 'actions' }, h('button', { class: 'principal', onclick: () => { E.onglet = 'ventes'; aller('vinted'); } }, 'La relier')))))], 'Aucun colis à préparer.'),
     bloc('En route vers l’acheteur', enRoute.map((a) => ligne(a, h('div', { class: 'ligne' }, statut(a) ? badge(STATUTS[statut(a)]) : '', h('span', { class: 'gris petit' }, `Envoyé le ${F.dateFr(a.envoyeLe)}`)), h('button', { onclick: () => faire(a.id, (d, c) => A.marquerPayes(d, [a.id], c), 'Argent reçu.') }, 'Argent reçu'))), 'Aucun colis en route.'),
     bloc('Tes achats à recevoir', recevoir.map((a) => ligne(a, h('p', { class: 'gris petit' }, `Ajouté le ${F.dateFr(a.ajouteLe)}`), h('button', { class: 'principal', onclick: () => faire(a.id, (d, c) => A.marquerRecus(d, [a.id], c), 'Passé en stock.') }, 'Marquer reçu'))), 'Aucun achat attendu.')];
 }
@@ -498,7 +543,7 @@ function pageReglages() {
       h('button', { onclick: async () => { await D.actualiser(); mot(S.enLigne && !S.erreur ? 'À jour.' : 'Pas de connexion.'); } }, 'Synchroniser maintenant')),
     h('section', { class: 'carte' }, h('h3', {}, 'Déconnexion'), h('p', { class: 'gris' }, `Efface Portant de ce téléphone. Rien ne change sur le Mac.${S.ops.length ? ` Attention : ${F.pluriel(S.ops.length, 'modification')} pas encore reçue${S.ops.length > 1 ? 's' : ''} par le Mac ${S.ops.length > 1 ? 'seraient perdues' : 'serait perdue'}.` : ''}`),
       E.sortir ? h('div', { class: 'actions' }, h('button', { class: 'principal', onclick: async () => { E.sortir = false; await D.sortir(); aller('accueil'); dessiner(true); } }, 'Oui, me déconnecter'), h('button', { onclick: () => { E.sortir = false; dessiner(true); } }, 'Annuler')) : h('button', { onclick: () => { E.sortir = true; dessiner(true); } }, 'Me déconnecter')),
-    h('p', { class: 'gris petit' }, 'Version 1.17.0-dd6dc7')];
+    h('p', { class: 'gris petit' }, 'Version 1.17.0-66129b')];
 }
 
 /* ------------------------------------------------------------------ Affichage */
@@ -544,7 +589,7 @@ function voirExemple() {
   const enVente = stock.slice(0, 3).map((a, i) => { a.lienVinted = lienAnnonce(900 + i); a.enLigne = true; return { id: String(900 + i), titre: a.nom, prix: a.vente, etat: 'en-ligne', photo: null }; });
   exemple = { d, alertes: [{ type: 'offre', id: 'e1', titre: 'Nouvelle offre : 25,00 €', texte: `${stock[0].nom} : Bonjour, vous la feriez à 25 € ?`, le: t(4) }, { type: 'vente', id: 'e2', titre: 'Nouvelle vente', texte: 'Polo marine, 24,00 €', le: t(130) }, { type: 'colis', id: 'e3', titre: 'Colis livré', texte: 'Veste en toile beige, 62,00 €', le: t(1500) }],
     vinted: { actif: true, surveille: true, minutes: 60, luLe: t(12), pauseJusqua: 0, erreur: null, nouvelles: [], messages: [{ id: 'm1', nonLu: true, le: t(4), type: 'offre', montant: 2500, titre: stock[0].nom, texte: 'Bonjour, vous la feriez à 25 € ?' }],
-      annonces: [{ id: '999', titre: 'Cardigan laine camel', prix: 3500, etat: 'en-ligne', photo: null }, ...enVente], ventes: [{ id: 'v1', titre: 'Polo marine', nombre: 1, prix: 2400, statut: 'READY_TO_BE_SHIPPED', creeLe: t(130) }, { id: 'v2', titre: 'Veste en toile beige', nombre: 1, prix: 6200, statut: 'DELIVERED', creeLe: t(9000) }] } };
+      annonces: [{ id: '999', titre: 'Cardigan laine camel', prix: 3500, etat: 'en-ligne', photo: null }, ...enVente], ventes: [{ id: 'v1', titre: 'Polo marine', nombre: 1, prix: 2400, statut: 'READY_TO_BE_SHIPPED', creeLe: t(130), devise: 'EUR', articles: [{ titre: 'Polo marine', prix: 2400, annonce: null, reference: '' }] }, { id: 'v2', titre: 'Veste en toile beige', nombre: 1, prix: 6200, statut: 'DELIVERED', creeLe: t(9000) }] } };
   aller('accueil'); dessiner(true);
 }
 function quitterExemple() { exemple = null; aller('accueil'); dessiner(true); }

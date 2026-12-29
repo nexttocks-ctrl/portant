@@ -13,7 +13,7 @@ const DEBUT = 'PORTANT1:';
 
 /** Champs qu'on peut changer depuis le téléphone. Tout le reste est refusé. */
 export const CHAMPS_TELEPHONE = ['nom', 'categorie', 'marque', 'taille', 'etat', 'achat', 'vente', 'minimum', 'frais', 'port', 'notes',
-  'statut', 'venduLe', 'envoyeLe', 'payeLe', 'enLigne', 'reserve', 'enLivraison', 'recuLe', 'republierLe', 'enLigneLe', 'masquee', 'achatAuto', 'lienVinted'];
+  'statut', 'venduLe', 'envoyeLe', 'payeLe', 'enLigne', 'reserve', 'enLivraison', 'recuLe', 'republierLe', 'enLigneLe', 'masquee', 'achatAuto', 'lienVinted', 'vintedId'];
 
 const ecrire = async (objet) => DEBUT + await compresser(JSON.stringify(objet));
 
@@ -32,7 +32,7 @@ async function lire(code, type) {
 
 export function copiePourTelephone(donnees) {
   const articles = donnees.articles.map((a) => ({ ...a, historique: [], annonce: { ...a.annonce, pro: R.proVide() } })); // l'historique et la publication restent sur le Mac
-  return { ...donnees, articles, commandes: [] };
+  return { ...donnees, articles };
 }
 export const coderPourTelephone = (donnees, quand = new Date().toISOString()) => ecrire({ type: 'mac', le: quand, donnees: copiePourTelephone(donnees) });
 
@@ -60,6 +60,7 @@ function bonneValeur(champ, v) {
   if (DATES.includes(champ)) return v === null || /^\d{4}-\d{2}-\d{2}$/.test(v);
   if (OUI_NON.includes(champ)) return typeof v === 'boolean';
   if (champ === 'lienVinted') return v === '' || /^https:\/\/www\.vinted\.fr\/items\/\d{1,20}$/.test(v);
+  if (champ === 'vintedId') return v === null || /^[\w-]{1,80}:\d{1,3}$/.test(v);
   if (champ === 'statut') return v === 'stock' || v === 'vendu';
   return typeof v === 'string' && v.length < 5000;
 }
@@ -101,6 +102,8 @@ export function appliquerOperations(d, operations) {
     }
     if (!a) { bilan.conflits.push({ operation: o, article: null, champs: [] }); continue; }
     const champs = enConflit(a, o);
+    // Une vente Vinted ne compte qu'une fois : si le Mac l'a déjà reliée ailleurs, il garde la sienne.
+    if (o.apres.vintedId && d.articles.some((x) => x.id !== a.id && x.vintedId === o.apres.vintedId)) champs.push('vintedId');
     if (champs.length) { bilan.conflits.push({ operation: o, article: a, champs }); continue; }
     if (o.apres.enLivraison === false && R.estEnLivraison(a)) A.marquerRecus(d, [a.id], { quand: o.quand, date: o.apres.recuLe || o.date });
     const i = d.articles.findIndex((x) => x.id === o.article);
@@ -119,6 +122,7 @@ export function direOperation(o, F) {
   if (x.statut === 'stock') return 'Vente annulée';
   if (x.enLivraison === false) return 'Reçu';
   if (x.payeLe) return 'Argent reçu';
+  if (x.vintedId) return 'Relié à sa vente Vinted';
   if (x.envoyeLe) return 'Colis envoyé';
   return Object.keys(x).filter((c) => c in R.NOMS_CHAMPS).map((c) => {
     const v = x[c];

@@ -1,6 +1,6 @@
 // Portant mobile : ouvre l'application sans connexion, et affiche les notifications envoyées par le Mac.
-const VERSION = 'portant-1.17.0-dd6dc7';
-const FICHIERS = ["./","app.js","automatique.js","donnees.js","icones/180.png","icones/192.png","icones/512.png","icones/badge.png","icones/masque-512.png","js/actions.js","js/annonces.js","js/echange.js","js/exemple.js","js/format.js","js/nuage/firebase.js","js/nuage/recu.js","js/regles.js","js/stockage.js","manifest.webmanifest","sn-pro.woff2","style.css"];
+const VERSION = 'portant-1.17.0-66129b';
+const FICHIERS = ["./","app.js","automatique.js","donnees.js","icones/180.png","icones/192.png","icones/512.png","icones/badge.png","icones/masque-512.png","js/actions.js","js/annonces.js","js/echange.js","js/exemple.js","js/format.js","js/nuage/firebase.js","js/nuage/recu.js","js/regles.js","js/stockage.js","js/vinted/rapprochement.js","manifest.webmanifest","sn-pro.woff2","style.css"];
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FICHIERS.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((l) => Promise.all(l.filter((n) => n !== VERSION).map((n) => caches.delete(n)))).then(() => self.clients.claim())); });
