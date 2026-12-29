@@ -1,6 +1,6 @@
 // Portant mobile : ouvre l'application sans connexion, et affiche les notifications envoyées par le Mac.
-const VERSION = 'portant-1.13.3-f2d5e8';
-const FICHIERS = ["./","app.js","donnees.js","icones/180.png","icones/192.png","icones/512.png","icones/badge.png","icones/masque-512.png","js/actions.js","js/annonces.js","js/echange.js","js/exemple.js","js/format.js","js/nuage/firebase.js","js/regles.js","js/stockage.js","manifest.webmanifest","sn-pro.woff2","style.css"];
+const VERSION = 'portant-1.14.0-b5ef91';
+const FICHIERS = ["./","app.js","donnees.js","icones/180.png","icones/192.png","icones/512.png","icones/badge.png","icones/masque-512.png","js/actions.js","js/annonces.js","js/echange.js","js/exemple.js","js/format.js","js/nuage/firebase.js","js/nuage/recu.js","js/regles.js","js/stockage.js","manifest.webmanifest","sn-pro.woff2","style.css"];
 
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FICHIERS.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((l) => Promise.all(l.filter((n) => n !== VERSION).map((n) => caches.delete(n)))).then(() => self.clients.claim())); });
@@ -15,7 +15,7 @@ self.addEventListener('push', (e) => {
   let d = {};
   try { d = e.data.json(); } catch { /* une notification illisible s'affiche quand même : l'iPhone l'exige */ }
   e.waitUntil(Promise.all([
-    self.registration.showNotification(d.titre || 'Portant', { body: d.texte || 'Ouvre Portant pour voir.', icon: 'icones/192.png', badge: 'icones/badge.png', tag: d.id || undefined, lang: 'fr', data: { page: PAGES[d.type] || 'alertes' } }),
+    self.registration.showNotification(d.titre || 'Portant', { body: d.texte || 'Ouvre Portant pour voir.', icon: 'icones/192.png', badge: 'icones/badge.png', tag: d.id || undefined, lang: 'fr', data: { page: Object.values(PAGES).includes(d.page) ? d.page : PAGES[d.type] || 'alertes' } }),
     self.navigator.setAppBadge?.().catch(() => {}),
     self.clients.matchAll({ type: 'window' }).then((l) => l.forEach((c) => c.postMessage('actualiser'))),
   ]));

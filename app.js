@@ -17,7 +17,7 @@ const E = {
   get d() { return exemple ? exemple.d : S.d; }, get vinted() { return exemple ? exemple.vinted : S.vinted; }, get alertes() { return exemple ? exemple.alertes : D.toutesAlertes(); },
   occupe: {}, erreurs: {}, vue: 'accueil', filtre: 'stock', cherche: '', choisi: null, onglet: 'annonces', vend: null,
 };
-const REPONSE = { article: '', offre: '', deja: false };
+const REPONSE = { article: '', offre: '', deja: false, alerte: null, libre: '' };
 const AJOUT_VIDE = { nom: '', marque: '', categorie: '', taille: '', etat: '', achat: '', vente: '' };
 const AJOUT = { ...AJOUT_VIDE };
 const ENTREE = { code: '', email: '' };
@@ -129,7 +129,21 @@ function dessinVide() {
 const retour = (vue, nom) => h('button', { class: 'nu retour', onclick: () => aller(vue) }, ico('retour'), nom);
 const ouvrirArticle = (id) => { E.choisi = id; E.vend = null; try { sessionStorage.setItem('portant-article', id); } catch { /* sans gravité */ } aller('article'); };
 const filtrer = (f) => { E.filtre = f; E.cherche = ''; aller('stock'); };
-const repondreA = (article) => { Object.assign(REPONSE, { article: article || '', offre: '', deja: false }); aller('repondre'); };
+const repondreA = (article) => { Object.assign(REPONSE, { article: article || '', offre: '', deja: false, alerte: null, libre: '' }); aller('repondre'); };
+/** Depuis une alerte : l'offre et l'article sont déjà choisis, s'ils sont reconnus sans doute possible. */
+function repondreAlerte(a) {
+  const tout = `${a.titre} ${a.texte}`, simple = R.normaliser(tout);
+  const memes = E.d.articles.filter((x) => R.estEnStock(x) && [N.titreDe(x), x.nom].some((t) => R.normaliser(t).length > 5 && simple.includes(R.normaliser(t))));
+  const prix = [...tout.matchAll(/(\d+(?:[.,]\d{1,2})?)\s*€/g)].map((m) => m[1]);
+  Object.assign(REPONSE, { article: memes.length === 1 ? memes[0].id : '', offre: a.type === 'offre' && prix.length === 1 ? prix[0] : '', deja: false, alerte: a, libre: '' });
+  aller('repondre');
+}
+/** Copie la réponse, puis ouvre Vinted. C'est la personne qui colle et envoie. */
+async function copierEtOuvrir(texte) {
+  if (!(await copierSimple(texte, 'Réponse copiée. Colle-la dans Vinted.'))) return;
+  const lien = h('a', { hidden: true, href: versVinted(REPONSE.alerte?.lien) || 'https://www.vinted.fr/inbox', target: '_blank', rel: 'noopener noreferrer' });
+  document.body.append(lien); lien.click(); lien.remove();
+}
 const segments = (options, valeur, choisir) => h('div', { class: 'segments', role: 'group' }, options.map(([c, t]) => h('button', { 'aria-pressed': c === valeur ? 'true' : 'false', onclick: () => choisir(c) }, t)));
 
 /** La photo gardée sur le Mac, sinon celle de l'annonce Vinted, sinon un cintre. */
@@ -361,11 +375,12 @@ const versVinted = (l) => (/^https:\/\/www\.vinted\.fr\//.test(l || '') ? l : nu
 function pageAlertes() {
   const nonLus = (E.vinted?.messages || []).filter((m) => m.nonLu);
   const ligne = (icone, neuve, titre, texte, le, lien) => h(lien ? 'a' : 'div', { class: `alerte-ligne${neuve ? ' neuve' : ''}`, ...(lien ? { href: lien, target: '_blank', rel: 'noopener noreferrer' } : {}) }, ico(TRACES[icone] ? icone : 'cloche'), h('div', {}, h('b', {}, titre), h('p', {}, texte), h('p', { class: 'gris petit' }, le ? quand(le) : '')));
+  const avecReponse = (l, a) => (['message', 'offre'].includes(a.type) ? h('div', { class: 'alerte-bloc' }, l, h('button', { onclick: () => repondreAlerte(a) }, ico('message'), 'Répondre')) : l);
   const l = E.alertes, seuil = E.seuil ?? '';
   return [bandes(), h('div', { class: 'tete' }, h('h2', {}, 'Alertes'), h('button', { onclick: () => repondreA('') }, ico('message'), 'Répondre')),
     !exemple && !S.appareil && carteNotifications(),
-    nonLus.length > 0 && h('section', {}, h('h3', { class: 'section' }, 'Conversations non lues'), nonLus.map((m) => ligne(m.type, true, m.type === 'offre' ? `Offre${m.montant ? ` de ${F.montant(m.montant)}` : ''}` : 'Message', [m.titre, m.texte].filter(Boolean).join(' : ') || 'Ouvre Vinted pour le lire.', m.le, `https://www.vinted.fr/inbox/${encodeURIComponent(m.id)}`))),
-    h('section', {}, h('h3', { class: 'section' }, 'Reçues'), l.length ? l.map((a) => ligne(a.type, a.le > seuil, a.titre, a.texte, a.le, versVinted(a.lien))) : h('p', { class: 'gris' }, 'Messages, offres, ventes, colis : tout arrivera ici.'))];
+    nonLus.length > 0 && h('section', {}, h('h3', { class: 'section' }, 'Conversations non lues'), nonLus.map((m) => { const a = { type: m.type, titre: m.type === 'offre' ? `Offre${m.montant ? ` de ${F.montant(m.montant)}` : ''}` : 'Message', texte: [m.titre, m.texte].filter(Boolean).join(' : ') || 'Ouvre Vinted pour le lire.', lien: `https://www.vinted.fr/inbox/${encodeURIComponent(m.id)}` }; return avecReponse(ligne(a.type, true, a.titre, a.texte, m.le, a.lien), a); })),
+    h('section', {}, h('h3', { class: 'section' }, 'Reçues'), l.length ? l.map((a) => avecReponse(ligne(a.type, a.le > seuil, a.titre, a.texte, a.le, versVinted(a.lien)), a)) : h('p', { class: 'gris' }, 'Messages, offres, ventes, colis : tout arrivera ici.'))];
 }
 
 function pageRepondre() {
@@ -379,11 +394,15 @@ function pageRepondre() {
       ...reglages().reponses.map((r) => {
         const { texte, manque } = N.remplirReponse(r.texte, { article: a, offre, dejaContre: REPONSE.deja }, reglages());
         return h('section', { class: 'carte', style: 'margin-top:14px' }, h('h3', {}, r.nom), h('p', { class: 'reponse' }, texte.split(/(\{[^{}]*\})/).filter(Boolean).map((t) => (/^\{.*\}$/.test(t) ? h('mark', {}, t) : t))),
-          manque.length ? h('p', { class: 'gris petit' }, [...new Set(manque.map((c) => N.raisonManque(c, { article: a, offre, dejaContre: REPONSE.deja }, reglages())))].join(' ')) : h('div', { class: 'actions' }, h('button', { class: 'principal', onclick: () => copierSimple(texte, 'Réponse copiée. Colle-la dans Vinted.') }, ico('copie'), 'Copier'), h('a', { class: 'lien', href: 'https://www.vinted.fr/inbox', target: '_blank', rel: 'noopener noreferrer' }, 'Ouvrir Vinted')));
+          manque.length ? h('p', { class: 'gris petit' }, [...new Set(manque.map((c) => N.raisonManque(c, { article: a, offre, dejaContre: REPONSE.deja }, reglages())))].join(' ')) : h('div', { class: 'actions' }, h('button', { class: 'principal', onclick: () => copierEtOuvrir(texte) }, ico('copie'), 'Copier et ouvrir Vinted')));
       })].filter(Boolean));
   };
   remplir();
   return [bandes(), retour('alertes', 'Alertes'), h('h2', { style: 'margin-bottom:16px' }, 'Répondre à un acheteur'),
+    REPONSE.alerte && h('section', { class: 'carte' }, h('b', {}, REPONSE.alerte.titre), h('p', { class: 'reponse' }, REPONSE.alerte.texte)),
+    h('div', { class: 'formu' }, h('label', { for: 'r-libre' }, 'Ta réponse', h('textarea', { id: 'r-libre', rows: 3, value: REPONSE.libre, placeholder: 'Écris ici, ou choisis une réponse prête plus bas', oninput: (e) => { REPONSE.libre = e.target.value; $('r-envoi').disabled = !REPONSE.libre.trim(); } })),
+      h('button', { id: 'r-envoi', class: 'principal', disabled: !REPONSE.libre.trim(), onclick: () => copierEtOuvrir(REPONSE.libre.trim()) }, ico('copie'), 'Copier et ouvrir Vinted')),
+    h('h3', { class: 'section' }, 'Réponses prêtes'),
     h('div', { class: 'formu' }, h('label', { for: 'r-article' }, 'Article', h('select', { id: 'r-article', onchange: (e) => { REPONSE.article = e.target.value; REPONSE.deja = false; dessiner(true); } }, h('option', { value: '' }, 'Choisis un article'), choix.map((x) => h('option', { value: x.id, selected: x.id === REPONSE.article }, [codeDe(x), x.nom, x.taille].filter(Boolean).join(', '))))),
       h('label', { for: 'r-offre' }, 'Son offre en euros ', h('small', {}, '(seulement s’il négocie)'), h('input', { id: 'r-offre', inputmode: 'decimal', autocomplete: 'off', placeholder: 'ex. 25', value: REPONSE.offre, oninput: (e) => { REPONSE.offre = e.target.value; remplir(); } })),
       h('label', { class: 'coche', for: 'r-deja' }, h('input', { id: 'r-deja', type: 'checkbox', checked: REPONSE.deja, onchange: (e) => { REPONSE.deja = e.target.checked; remplir(); } }), 'J’ai déjà fait une contre-offre à cette personne')),
@@ -407,12 +426,13 @@ function carteNotifications() {
 function carteDepot() {
   if (!surIPhone && !S.porte) return '';
   const agir = (f, m) => async () => { delete E.erreurs.porte; try { await f(); if (m) mot(m); } catch (x) { E.erreurs.porte = x.code === 'regles' ? 'Firebase refuse. Publie les nouvelles règles, à copier dans Portant sur ton Mac.' : x.message; } dessiner(true); };
-  return h('section', { class: 'carte' }, h('h3', {}, 'Notifications Vinted, tout de suite'), h('p', { class: 'gris' }, 'Ton iPhone recopie chaque notification de l’application Vinted dans Alertes, même si ton Mac est éteint. Il faut iOS 27.'),
+  return h('section', { class: 'carte' }, h('h3', {}, 'Notifications Vinted, tout de suite'), h('p', { class: 'gris' }, 'Ton iPhone recopie chaque notification de l’application Vinted dans Alertes, même si ton Mac est éteint. Il faut iOS 27. Avec ton Mac allumé et Chrome ouvert, Portant sonne aussi, en une minute environ.'),
     E.erreurs.porte && h('p', { class: 'alerte', role: 'alert' }, ico('alerte'), E.erreurs.porte),
     !S.porte ? h('button', { class: 'principal', onclick: agir(D.ouvrirPorte) }, 'Commencer') : [
       h('p', {}, S.recuLe ? `Dernière reçue ${quand(S.recuLe)}.` : 'Rien reçu pour le moment.'),
-      h('ol', { class: 'pas' }, ['Ouvre l’application Raccourcis et touche +.', 'Ajoute l’action « Obtenir le contenu de l’URL ». Colle l’adresse copiée ci-dessous.', 'Déplie l’action. Méthode : POST. Corps de la requête : JSON.', 'Ajoute un champ Dictionnaire nommé fields. Dedans, un Dictionnaire nommé j. Dedans, un Texte nommé stringValue.', 'Dans ce Texte, mets la variable Titre de la notification, va à la ligne, puis mets la variable Corps.', 'Touche Automatisation, choisis Notification, puis l’application Vinted. Autorise l’exécution sans demander et écran verrouillé.'].map((t) => h('li', {}, t))),
-      h('div', { class: 'actions' }, h('button', { class: 'principal', onclick: () => copierSimple(D.adresse(), 'Adresse copiée. Ne la donne à personne.') }, ico('copie'), 'Copier l’adresse'), h('button', { class: 'nu', onclick: agir(D.fermerPorte, 'L’adresse ne marche plus.') }, 'Arrêter')),
+      h('p', {}, 'Ton raccourci « Vinted vers Portant » est prêt ? Ouvre-le dans Raccourcis et ajoute le déclencheur « Lorsque je reçois une notification », application Vinted. C’est tout.'),
+      h('details', {}, h('summary', {}, 'Le refaire à la main'), h('ol', { class: 'pas' }, ['Ouvre l’application Raccourcis et touche +.', 'Ajoute l’action « Obtenir le contenu de l’URL ». Colle l’adresse copiée ci-dessous.', 'Déplie l’action. Méthode : POST. Corps de la requête : JSON.', 'Ajoute un champ Dictionnaire nommé fields. Dedans, un Dictionnaire nommé j. Dedans, un Texte nommé stringValue.', 'Dans ce Texte, mets la variable Titre de la notification, va à la ligne, puis mets la variable Corps.', 'Touche Automatisation, choisis Notification, puis l’application Vinted. Autorise l’exécution sans demander et écran verrouillé.'].map((t) => h('li', {}, t)))),
+      h('div', { class: 'actions' }, h('button', { onclick: () => copierSimple(D.adresse(), 'Adresse copiée. Ne la donne à personne.') }, ico('copie'), 'Copier l’adresse'), h('button', { class: 'nu', onclick: agir(D.fermerPorte, 'L’adresse ne marche plus.') }, 'Arrêter')),
       h('p', { class: 'gris petit' }, 'Garde les notifications de Vinted activées. Le nom des menus peut changer un peu.')]);
 }
 function pageReglages() {
@@ -427,7 +447,7 @@ function pageReglages() {
       h('button', { onclick: async () => { await D.actualiser(); mot(S.enLigne && !S.erreur ? 'À jour.' : 'Pas de connexion.'); } }, 'Synchroniser maintenant')),
     h('section', { class: 'carte' }, h('h3', {}, 'Déconnexion'), h('p', { class: 'gris' }, `Efface Portant de ce téléphone. Rien ne change sur le Mac.${S.ops.length ? ` Attention : ${F.pluriel(S.ops.length, 'modification')} pas encore reçue${S.ops.length > 1 ? 's' : ''} par le Mac ${S.ops.length > 1 ? 'seraient perdues' : 'serait perdue'}.` : ''}`),
       E.sortir ? h('div', { class: 'actions' }, h('button', { class: 'principal', onclick: async () => { E.sortir = false; await D.sortir(); aller('accueil'); dessiner(true); } }, 'Oui, me déconnecter'), h('button', { onclick: () => { E.sortir = false; dessiner(true); } }, 'Annuler')) : h('button', { onclick: () => { E.sortir = true; dessiner(true); } }, 'Me déconnecter')),
-    h('p', { class: 'gris petit' }, 'Version 1.13.3-f2d5e8')];
+    h('p', { class: 'gris petit' }, 'Version 1.14.0-b5ef91')];
 }
 
 /* ------------------------------------------------------------------ Affichage */

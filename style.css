@@ -84,6 +84,7 @@ html{-webkit-text-size-adjust:100%}body{-webkit-tap-highlight-color:transparent}
 .badge.bon{background:rgba(156,197,161,.16);color:var(--sauge)}.badge.gare{background:rgba(242,184,75,.16);color:#F7D38C}
 .alerte-ligne{display:flex;gap:13px;padding:14px 0;border-top:1px solid var(--trait);color:inherit;text-decoration:none;align-items:flex-start}
 .alerte-ligne>svg{color:var(--gris);margin-top:2px}.alerte-ligne.neuve>svg{color:var(--corail)}.alerte-ligne>div{flex:1}
+.alerte-bloc{border-top:1px solid var(--trait);padding-bottom:14px}.alerte-bloc .alerte-ligne{border:0}.alerte-bloc>button{margin-left:37px}
 .alerte-ligne p{overflow-wrap:anywhere}.alerte-ligne.neuve b::after{content:"";display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--corail);margin-left:8px;vertical-align:2px}
 .segments{display:flex;gap:4px;background:var(--creux);border-radius:14px;padding:4px;margin:14px 0 16px}.segments button{flex:1;background:none;border:0;color:var(--gris);min-height:44px;padding:0 8px;font-size:15px}.segments button[aria-pressed=true]{background:var(--plein2);color:var(--creme)}
 section+section>h3,.section{margin:26px 0 8px}
