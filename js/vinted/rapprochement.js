@@ -105,6 +105,20 @@ export function annoncesAVerifier(donnees, { annonces, ignores }) {
     return [{ cle: `${cle}:${n.etat}`, annonce: n, action: 'etat', article: a }];
   });
 }
+/** Ce que le détail lu ajoute à une fiche : seulement les cases vides, et un état seulement s'il fait partie de tes états. */
+export function champsDuDetail(a, detail, etats) {
+  if (!detail) return { fiche: {}, annonce: {} };
+  const etat = etats.find((e) => R.normaliser(e) === R.normaliser(detail.etat)) || '';
+  const fiche = Object.fromEntries(Object.entries({ marque: detail.marque, taille: detail.taille, etat }).filter(([c, v]) => v && !a?.[c]));
+  const annonce = Object.fromEntries(Object.entries({ titre: detail.titre, description: detail.description }).filter(([c, v]) => v && (a?.annonce?.[c] ?? null) === null));
+  return { fiche, annonce };
+}
+/** À faire après « Relier » ou « Créer l'article », dans le même changement : Annuler retire tout. */
+export function completerAvecDetail(d, id, detail, ctx = A.maintenant()) {
+  const { fiche, annonce } = champsDuDetail(d.articles.find((x) => x.id === id), detail, d.reglages.etats);
+  if (Object.keys(fiche).length) A.modifierArticles(d, [id], fiche, ctx);
+  if (Object.keys(annonce).length) A.modifierAnnonce(d, id, annonce);
+}
 export const relierAnnonce = (d, id, n, ctx) => A.modifierArticles(d, [id], { lienVinted: lienAnnonce(n.id), ...CHAMPS_ETAT[n.etat] }, ctx);
 export const suivreAnnonce = (d, id, n, ctx) => A.modifierArticles(d, [id], CHAMPS_ETAT[n.etat], ctx);
 /** Annonce sans article : la fiche est créée sans prix d'achat, à compléter. */

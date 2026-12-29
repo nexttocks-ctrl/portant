@@ -89,7 +89,7 @@ const enConflit = (a, o) => Object.keys(o.apres).filter((c) => !meme(a[c], o.ava
 export function appliquerOperations(d, operations) {
   const vues = new Set(d.operationsTelephone);
   const bilan = { appliquees: [], conflits: [], deja: 0 };
-  for (const o of [...operations].sort((a, b) => a.quand.localeCompare(b.quand) || a.id.localeCompare(b.id))) {
+  for (const o of [...operations].sort((a, b) => a.quand.localeCompare(b.quand) || (b.type === 'ajout') - (a.type === 'ajout') || a.id.localeCompare(b.id))) {
     if (vues.has(o.id)) { bilan.deja += 1; continue; }
     vues.add(o.id);
     const ctx = { quand: o.quand, date: o.date };

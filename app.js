@@ -59,6 +59,9 @@ function ico(n) {
   const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', TRACES[n]); s.append(p);
   return s;
 }
+/** Le moment d'un changement, toujours après le précédent : créer puis vendre dans le même instant restent dans l'ordre. */
+let dernierMoment = 0;
+const moment = () => { dernierMoment = Math.max(Date.now(), dernierMoment + 1); return new Date(dernierMoment).toISOString(); };
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 
 /* ------------------------------------------------------------------ Données */
@@ -73,7 +76,7 @@ const codeDe = (a) => (estNouveau(a) ? 'Nouveau' : a.code);
 function faire(id, action, message) {
   const avant = trouver(id);
   if (!avant) return;
-  const t = structuredClone(E.d), date = jour(), quand = new Date().toISOString();
+  const t = structuredClone(E.d), date = jour(), quand = moment();
   action(t, { quand, date });
   const o = X.operationChamps(avant, t.articles.find((a) => a.id === id), { id: uid(), quand, date });
   // Le Mac efface lui-même le lien d'une vente annulée : un Mac pas encore à jour refuserait ce champ.
@@ -87,7 +90,7 @@ function noter(op, message) {
 }
 function creer(apres, message) {
   const id = crypto.randomUUID();
-  noter({ id: uid(), quand: new Date().toISOString(), date: jour(), type: 'ajout', article: id, apres }, message);
+  noter({ id: uid(), quand: moment(), date: jour(), type: 'ajout', article: id, apres }, message);
   return id;
 }
 
@@ -348,7 +351,7 @@ function pageAjouter() {
     if (achat.erreur || vente.erreur) { mot(achat.erreur || vente.erreur); return; }
     const apres = Object.fromEntries(Object.entries({ nom: AJOUT.nom.trim(), marque: AJOUT.marque.trim(), categorie: AJOUT.categorie, taille: AJOUT.taille.trim(), etat: AJOUT.etat, achat: achat.valeur, vente: vente.valeur }).filter(([, v]) => v !== '' && v !== null));
     Object.assign(AJOUT, AJOUT_VIDE); retenir(); ouvrirArticle(creer(apres, 'Article ajouté.'));
-    E.choisi = id; noter({ id: uid(), quand: new Date().toISOString(), date: jour(), type: 'ajout', article: id, apres }, 'Article ajouté.'); ouvrirArticle(id);
+    E.choisi = id; noter({ id: uid(), quand: moment(), date: jour(), type: 'ajout', article: id, apres }, 'Article ajouté.'); ouvrirArticle(id);
   } }, h('h2', {}, 'Nouvel article'), ch('nom', 'Nom', 'Polo coton piqué marine'), h('div', { class: 'deux' }, ch('achat', 'Prix d’achat (€)', '8', 'decimal'), ch('vente', 'Prix de vente (€)', '24', 'decimal'), ch('marque', 'Marque', 'Ralph Lauren'), ch('taille', 'Taille', 'M'), li('categorie', 'Catégorie', reglages().categories), li('etat', 'État', reglages().etats)),
   h('p', { class: 'gris petit' }, 'Pour un lot, note plutôt l’achat sur le Mac : il calcule le coût de chaque pièce.'), h('button', { class: 'principal', style: 'min-height:54px' }, 'Ajouter l’article'))];
 }
@@ -543,7 +546,7 @@ function pageReglages() {
       h('button', { onclick: async () => { await D.actualiser(); mot(S.enLigne && !S.erreur ? 'À jour.' : 'Pas de connexion.'); } }, 'Synchroniser maintenant')),
     h('section', { class: 'carte' }, h('h3', {}, 'Déconnexion'), h('p', { class: 'gris' }, `Efface Portant de ce téléphone. Rien ne change sur le Mac.${S.ops.length ? ` Attention : ${F.pluriel(S.ops.length, 'modification')} pas encore reçue${S.ops.length > 1 ? 's' : ''} par le Mac ${S.ops.length > 1 ? 'seraient perdues' : 'serait perdue'}.` : ''}`),
       E.sortir ? h('div', { class: 'actions' }, h('button', { class: 'principal', onclick: async () => { E.sortir = false; await D.sortir(); aller('accueil'); dessiner(true); } }, 'Oui, me déconnecter'), h('button', { onclick: () => { E.sortir = false; dessiner(true); } }, 'Annuler')) : h('button', { onclick: () => { E.sortir = true; dessiner(true); } }, 'Me déconnecter')),
-    h('p', { class: 'gris petit' }, 'Version 1.17.0-66129b')];
+    h('p', { class: 'gris petit' }, 'Version 1.17.0-73aed1')];
 }
 
 /* ------------------------------------------------------------------ Affichage */
