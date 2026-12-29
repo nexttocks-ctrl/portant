@@ -179,7 +179,8 @@ const SORTES = [['offre', /\boffre|propose|négoci/i], ['vente', /\bvendu|a ache
 /** Première ligne : le titre. La suite : le texte. */
 export function lireRecu({ id, brut, creeLe }) {
   const lignes = String(brut ?? '').split('\n').map((l) => l.trim()).filter(Boolean);
-  if (!lignes.length) return null;
+  // Le raccourci a envoyé un texte vide : la notification a bien eu lieu, on la signale sans l'inventer.
+  if (!lignes.length) lignes.push('Nouvelle notification Vinted', 'Le texte n’est pas arrivé. Ouvre Vinted pour la lire.');
   const tout = lignes.join(' ');
   return { type: SORTES.find(([, r]) => r.test(tout))?.[0] || 'message', id: `recu-${id}`, titre: lignes[0].slice(0, 120), texte: lignes.slice(1).join(' ').slice(0, 400), lien: 'https://www.vinted.fr/inbox', le: new Date(creeLe).toISOString() };
 }
