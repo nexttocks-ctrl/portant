@@ -130,12 +130,21 @@ const retour = (vue, nom) => h('button', { class: 'nu retour', onclick: () => al
 const ouvrirArticle = (id) => { E.choisi = id; E.vend = null; try { sessionStorage.setItem('portant-article', id); } catch { /* sans gravité */ } aller('article'); };
 const filtrer = (f) => { E.filtre = f; E.cherche = ''; aller('stock'); };
 const repondreA = (article) => { Object.assign(REPONSE, { article: article || '', offre: '', deja: false, alerte: null, libre: '' }); aller('repondre'); };
+/** L'article en stock dont parle une alerte, ou null au moindre doute. */
+function articleDeAlerte(a) {
+  const simple = R.normaliser(`${a.titre} ${a.texte}`);
+  const memes = E.d.articles.filter((x) => R.estEnStock(x) && [N.titreDe(x), x.nom].some((t) => R.normaliser(t).length > 5 && simple.includes(R.normaliser(t))));
+  return memes.length === 1 ? memes[0] : null;
+}
+/** Alerte de vente : ouvre l'article, prêt à marquer vendu. Rien n'est enregistré sans validation. */
+function noterVente(a) {
+  const article = articleDeAlerte(a);
+  if (article) { ouvrirArticle(article.id); E.vend = article.id; dessiner(true); } else { filtrer('stock'); mot('Choisis l’article vendu, puis touche « Vendre ».'); }
+}
 /** Depuis une alerte : l'offre et l'article sont déjà choisis, s'ils sont reconnus sans doute possible. */
 function repondreAlerte(a) {
-  const tout = `${a.titre} ${a.texte}`, simple = R.normaliser(tout);
-  const memes = E.d.articles.filter((x) => R.estEnStock(x) && [N.titreDe(x), x.nom].some((t) => R.normaliser(t).length > 5 && simple.includes(R.normaliser(t))));
-  const prix = [...tout.matchAll(/(\d+(?:[.,]\d{1,2})?)\s*€/g)].map((m) => m[1]);
-  Object.assign(REPONSE, { article: memes.length === 1 ? memes[0].id : '', offre: a.type === 'offre' && prix.length === 1 ? prix[0] : '', deja: false, alerte: a, libre: '' });
+  const prix = [...`${a.titre} ${a.texte}`.matchAll(/(\d+(?:[.,]\d{1,2})?)\s*€/g)].map((m) => m[1]);
+  Object.assign(REPONSE, { article: articleDeAlerte(a)?.id || '', offre: a.type === 'offre' && prix.length === 1 ? prix[0] : '', deja: false, alerte: a, libre: '' });
   aller('repondre');
 }
 /** Copie la réponse, puis ouvre Vinted. C'est la personne qui colle et envoie. */
@@ -375,7 +384,8 @@ const versVinted = (l) => (/^https:\/\/www\.vinted\.fr\//.test(l || '') ? l : nu
 function pageAlertes() {
   const nonLus = (E.vinted?.messages || []).filter((m) => m.nonLu);
   const ligne = (icone, neuve, titre, texte, le, lien) => h(lien ? 'a' : 'div', { class: `alerte-ligne${neuve ? ' neuve' : ''}`, ...(lien ? { href: lien, target: '_blank', rel: 'noopener noreferrer' } : {}) }, ico(TRACES[icone] ? icone : 'cloche'), h('div', {}, h('b', {}, titre), h('p', {}, texte), h('p', { class: 'gris petit' }, le ? quand(le) : '')));
-  const avecReponse = (l, a) => (['message', 'offre'].includes(a.type) ? h('div', { class: 'alerte-bloc' }, l, h('button', { onclick: () => repondreAlerte(a) }, ico('message'), 'Répondre')) : l);
+  const geste = (a) => (['message', 'offre'].includes(a.type) ? h('button', { onclick: () => repondreAlerte(a) }, ico('message'), 'Répondre') : a.type === 'vente' ? h('button', { onclick: () => noterVente(a) }, ico('vente'), 'Noter la vente') : null);
+  const avecReponse = (l, a) => { const g = geste(a); return g ? h('div', { class: 'alerte-bloc' }, l, g) : l; };
   const l = E.alertes, seuil = E.seuil ?? '';
   return [bandes(), h('div', { class: 'tete' }, h('h2', {}, 'Alertes'), h('button', { onclick: () => repondreA('') }, ico('message'), 'Répondre')),
     !exemple && !S.appareil && carteNotifications(),
@@ -447,7 +457,7 @@ function pageReglages() {
       h('button', { onclick: async () => { await D.actualiser(); mot(S.enLigne && !S.erreur ? 'À jour.' : 'Pas de connexion.'); } }, 'Synchroniser maintenant')),
     h('section', { class: 'carte' }, h('h3', {}, 'Déconnexion'), h('p', { class: 'gris' }, `Efface Portant de ce téléphone. Rien ne change sur le Mac.${S.ops.length ? ` Attention : ${F.pluriel(S.ops.length, 'modification')} pas encore reçue${S.ops.length > 1 ? 's' : ''} par le Mac ${S.ops.length > 1 ? 'seraient perdues' : 'serait perdue'}.` : ''}`),
       E.sortir ? h('div', { class: 'actions' }, h('button', { class: 'principal', onclick: async () => { E.sortir = false; await D.sortir(); aller('accueil'); dessiner(true); } }, 'Oui, me déconnecter'), h('button', { onclick: () => { E.sortir = false; dessiner(true); } }, 'Annuler')) : h('button', { onclick: () => { E.sortir = true; dessiner(true); } }, 'Me déconnecter')),
-    h('p', { class: 'gris petit' }, 'Version 1.14.0-b5ef91')];
+    h('p', { class: 'gris petit' }, 'Version 1.14.1-729dcd')];
 }
 
 /* ------------------------------------------------------------------ Affichage */
