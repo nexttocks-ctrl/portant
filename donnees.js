@@ -112,6 +112,7 @@ async function tour() {
       prevenir();
       await photos(b, e.photos || {});
     }
+    if (b === base) await traiterRecus();
     if (b === base) await verifierNotifications();
   } catch (e) {
     if (b !== base) return;
@@ -176,12 +177,25 @@ export async function toutLu() {
 
 /* ----------------------- Notifications de Vinted, recopiées par l'iPhone */
 
+let traiter = null;
+/** Ce que l'application fait seule d'une alerte neuve : f(alerte) renvoie { fait, article } ou null. */
+export const surRecu = (f) => { traiter = f; };
+/** Annulé : l'alerte reprend son bouton. */
+export async function oublierFait(id) { etat.recus = etat.recus.map(({ fait, article, ...a }) => (a.id === id ? a : { ...a, ...(fait ? { fait, article } : {}) })); await garder('recus', etat.recus); prevenir(); }
+async function traiterRecus() {
+  if (!traiter || !etat.recus.some((a) => a.aFaire)) return;
+  // La plus ancienne d'abord : une annonce partagée puis vendue se suivent dans l'ordre.
+  const faits = new Map();
+  for (const a of [...etat.recus].reverse()) if (a.aFaire) { try { faits.set(a.id, await traiter(a)); } catch { faits.set(a.id, null); } }
+  etat.recus = etat.recus.map(({ aFaire, ...a }) => (aFaire ? { ...a, ...faits.get(a.id) } : a));
+  await garder('recus', etat.recus);
+}
 async function releverDepot(b) {
   if (!etat.porte) return;
   const l = await b.lister(`entree/${etat.porte}/recus`);
   if (!l.length || b !== base) return;
   const connus = new Set(etat.recus.map((a) => a.id));
-  etat.recus = [...l.map(lireRecu).filter((a) => a && !connus.has(a.id)), ...etat.recus].sort((x, y) => (x.le < y.le ? 1 : -1)).slice(0, 100);
+  etat.recus = [...l.map(lireRecu).filter((a) => a && !connus.has(a.id)).map((a) => ({ ...a, aFaire: true })), ...etat.recus].sort((x, y) => (x.le < y.le ? 1 : -1)).slice(0, 100);
   etat.recuLe = etat.recus[0]?.le ?? etat.recuLe;
   await garder('recus', etat.recus); await garder('recuLe', etat.recuLe); // gardé ici avant d'effacer là-bas
   for (let i = 0; i < l.length; i += 300) await b.lot(l.slice(i, i + 300).map((d) => [`entree/${etat.porte}/recus/${d.id}`, null]));

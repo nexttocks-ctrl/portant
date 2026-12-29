@@ -3,6 +3,7 @@
 // Les règles viennent des fichiers du Mac (regles.js, actions.js, annonces.js, echange.js), copiés tels quels par outils/preparer-telephone.mjs.
 // L'état affiché = la copie du Mac + les modifications du téléphone (voir donnees.js). Rien n'est jamais envoyé à Vinted.
 import * as D from './donnees.js';
+import { articleDeAlerte, traiterAlerte } from './automatique.js';
 import * as R from './js/regles.js';
 import * as F from './js/format.js';
 import * as A from './js/actions.js';
@@ -130,21 +131,15 @@ const retour = (vue, nom) => h('button', { class: 'nu retour', onclick: () => al
 const ouvrirArticle = (id) => { E.choisi = id; E.vend = null; try { sessionStorage.setItem('portant-article', id); } catch { /* sans gravité */ } aller('article'); };
 const filtrer = (f) => { E.filtre = f; E.cherche = ''; aller('stock'); };
 const repondreA = (article) => { Object.assign(REPONSE, { article: article || '', offre: '', deja: false, alerte: null, libre: '' }); aller('repondre'); };
-/** L'article en stock dont parle une alerte, ou null au moindre doute. */
-function articleDeAlerte(a) {
-  const simple = R.normaliser(`${a.titre} ${a.texte}`);
-  const memes = E.d.articles.filter((x) => R.estEnStock(x) && [N.titreDe(x), x.nom].some((t) => R.normaliser(t).length > 5 && simple.includes(R.normaliser(t))));
-  return memes.length === 1 ? memes[0] : null;
-}
 /** Alerte de vente : ouvre l'article, prêt à marquer vendu. Rien n'est enregistré sans validation. */
 function noterVente(a) {
-  const article = articleDeAlerte(a);
+  const article = articleDeAlerte(a, E.d.articles);
   if (article) { ouvrirArticle(article.id); E.vend = article.id; dessiner(true); } else { filtrer('stock'); mot('Choisis l’article vendu, puis touche « Vendre ».'); }
 }
 /** Depuis une alerte : l'offre et l'article sont déjà choisis, s'ils sont reconnus sans doute possible. */
 function repondreAlerte(a) {
   const prix = [...`${a.titre} ${a.texte}`.matchAll(/(\d+(?:[.,]\d{1,2})?)\s*€/g)].map((m) => m[1]);
-  Object.assign(REPONSE, { article: articleDeAlerte(a)?.id || '', offre: a.type === 'offre' && prix.length === 1 ? prix[0] : '', deja: false, alerte: a, libre: '' });
+  Object.assign(REPONSE, { article: articleDeAlerte(a, E.d.articles)?.id || '', offre: a.type === 'offre' && prix.length === 1 ? prix[0] : '', deja: false, alerte: a, libre: '' });
   aller('repondre');
 }
 /** Copie la réponse, puis ouvre Vinted. C'est la personne qui colle et envoie. */
@@ -384,13 +379,13 @@ const versVinted = (l) => (/^https:\/\/www\.vinted\.fr\//.test(l || '') ? l : nu
 function pageAlertes() {
   const nonLus = (E.vinted?.messages || []).filter((m) => m.nonLu);
   const ligne = (icone, neuve, titre, texte, le, lien) => h(lien ? 'a' : 'div', { class: `alerte-ligne${neuve ? ' neuve' : ''}`, ...(lien ? { href: lien, target: '_blank', rel: 'noopener noreferrer' } : {}) }, ico(TRACES[icone] ? icone : 'cloche'), h('div', {}, h('b', {}, titre), h('p', {}, texte), h('p', { class: 'gris petit' }, le ? quand(le) : '')));
-  const geste = (a) => (['message', 'offre'].includes(a.type) ? h('button', { onclick: () => repondreAlerte(a) }, ico('message'), 'Répondre') : a.type === 'vente' ? h('button', { onclick: () => noterVente(a) }, ico('vente'), 'Noter la vente') : null);
+  const geste = (a) => (a.article && trouver(a.article) ? h('button', { onclick: () => ouvrirArticle(a.article) }, 'Voir l’article') : ['message', 'offre'].includes(a.type) ? h('button', { onclick: () => repondreAlerte(a) }, ico('message'), 'Répondre') : a.type === 'vente' ? h('button', { onclick: () => noterVente(a) }, ico('vente'), 'Noter la vente') : null);
   const avecReponse = (l, a) => { const g = geste(a); return g ? h('div', { class: 'alerte-bloc' }, l, g) : l; };
   const l = E.alertes, seuil = E.seuil ?? '';
   return [bandes(), h('div', { class: 'tete' }, h('h2', {}, 'Alertes'), h('button', { onclick: () => repondreA('') }, ico('message'), 'Répondre')),
     !exemple && !S.appareil && carteNotifications(),
     nonLus.length > 0 && h('section', {}, h('h3', { class: 'section' }, 'Conversations non lues'), nonLus.map((m) => { const a = { type: m.type, titre: m.type === 'offre' ? `Offre${m.montant ? ` de ${F.montant(m.montant)}` : ''}` : 'Message', texte: [m.titre, m.texte].filter(Boolean).join(' : ') || 'Ouvre Vinted pour le lire.', lien: `https://www.vinted.fr/inbox/${encodeURIComponent(m.id)}` }; return avecReponse(ligne(a.type, true, a.titre, a.texte, m.le, a.lien), a); })),
-    h('section', {}, h('h3', { class: 'section' }, 'Reçues'), l.length ? l.map((a) => avecReponse(ligne(a.type, a.le > seuil, a.titre, a.texte, a.le, versVinted(a.lien)), a)) : h('p', { class: 'gris' }, 'Messages, offres, ventes, colis : tout arrivera ici.'))];
+    h('section', {}, h('h3', { class: 'section' }, 'Reçues'), l.length ? l.map((a) => avecReponse(ligne(a.type, a.le > seuil, a.titre, [a.texte, a.fait].filter(Boolean).join('. '), a.le, versVinted(a.lien)), a)) : h('p', { class: 'gris' }, 'Messages, offres, ventes, colis : tout arrivera ici.'))];
 }
 
 function pageRepondre() {
@@ -457,7 +452,7 @@ function pageReglages() {
       h('button', { onclick: async () => { await D.actualiser(); mot(S.enLigne && !S.erreur ? 'À jour.' : 'Pas de connexion.'); } }, 'Synchroniser maintenant')),
     h('section', { class: 'carte' }, h('h3', {}, 'Déconnexion'), h('p', { class: 'gris' }, `Efface Portant de ce téléphone. Rien ne change sur le Mac.${S.ops.length ? ` Attention : ${F.pluriel(S.ops.length, 'modification')} pas encore reçue${S.ops.length > 1 ? 's' : ''} par le Mac ${S.ops.length > 1 ? 'seraient perdues' : 'serait perdue'}.` : ''}`),
       E.sortir ? h('div', { class: 'actions' }, h('button', { class: 'principal', onclick: async () => { E.sortir = false; await D.sortir(); aller('accueil'); dessiner(true); } }, 'Oui, me déconnecter'), h('button', { onclick: () => { E.sortir = false; dessiner(true); } }, 'Annuler')) : h('button', { onclick: () => { E.sortir = true; dessiner(true); } }, 'Me déconnecter')),
-    h('p', { class: 'gris petit' }, 'Version 1.14.1-729dcd')];
+    h('p', { class: 'gris petit' }, 'Version 1.15.0-7fc371')];
 }
 
 /* ------------------------------------------------------------------ Affichage */
@@ -509,6 +504,11 @@ function voirExemple() {
 function quitterExemple() { exemple = null; aller('accueil'); dessiner(true); }
 
 D.surveiller(() => dessiner());
+D.surRecu(async (a) => {
+  const r = await traiterAlerte(a);
+  if (r?.op) mot(`${r.fait} : ${a.type === 'annonce' ? a.texte : trouver(r.article)?.nom || 'article'}.`, async () => { if (await D.retirer(r.op)) await D.oublierFait(a.id); else mot('C’est déjà enregistré. Ouvre l’article pour corriger.'); });
+  return r && { fait: r.fait, article: r.article };
+});
 route();
 D.demarrer().then(() => { route(); D.actualiser(); }).catch(() => $('vue').replaceChildren(h('div', { class: 'vide' }, h('h2', {}, 'Portant ne s’ouvre pas'), h('p', { class: 'gris' }, 'Ton navigateur empêche Portant de garder ses données. Quitte la navigation privée, puis réessaie.'))));
 // À jour toutes les 20 secondes quand l'écran est allumé, et dès que tu reviens.
